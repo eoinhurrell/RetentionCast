@@ -1,0 +1,23 @@
+[project]
+name = "retentioncast"
+version = "0.1.0"
+description = "Kafka consumer for processing transactions and calculating RFM metrics"
+requires-python = ">=3.11"
+dependencies = [
+    "retentioncast-models",
+    "confluent-kafka>=2.3.0",
+    "sqlalchemy>=2.0.0",
+]
+
+[project.scripts]
+retentioncast = "retentioncast.consumer:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = []
+
+[tool.uv.sources]
+retentioncast-models = { path = "../shared", editable = true }

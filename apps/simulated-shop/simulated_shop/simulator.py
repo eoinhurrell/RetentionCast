@@ -1,66 +1,55 @@
-import numpy as np
-from datetime import datetime, timedelta
-import pandas as pd
-from sqlalchemy import create_engine, Column, Integer, Float, DateTime, func
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.exc import SQLAlchemyError
-import random
-import time
-import logging
-from typing import List
-from pathlib import Path
+"""Transaction simulator for testing the CDC pipeline."""
 
+import logging
+import random
+import sys
+import time
+from datetime import datetime, timedelta
+from typing import Set
+
+import numpy as np
+from sqlalchemy import create_engine
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import sessionmaker
+
+from retentioncast_models import Base, Transaction
+from simulated_shop.config import Config
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(levelname)s - %(message)s",
-    handlers=[
-        logging.StreamHandler(),
-    ],
+    handlers=[logging.StreamHandler()],
 )
 logger = logging.getLogger(__name__)
 
-# Database configuration
-DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/postgres"
-
-# SQLAlchemy setup
-Base = declarative_base()
-
-
-class Transaction(Base):
-    __tablename__ = "transactions"
-
-    id = Column(Integer, primary_key=True)
-    user_id = Column(Integer, nullable=False)
-    amount = Column(Float, nullable=False)
-    timestamp = Column(DateTime, nullable=False)
-
 
 class TransactionSimulator:
+    """Simulator for generating realistic transaction data."""
+
     def __init__(
         self,
+        database_url: str,
         n_users: int = 10000,
-        start_date: datetime = datetime.now() - timedelta(days=30),
-        end_date: datetime = datetime.now(),
+        start_date: datetime = None,
+        end_date: datetime = None,
         churn_probability: float = 0.05,
         min_delay: float = 0.1,
         max_delay: float = 3.0,
     ):
         self.n_users = n_users
-        self.start_date = start_date
-        self.end_date = end_date
+        self.start_date = start_date or (datetime.now() - timedelta(days=30))
+        self.end_date = end_date or datetime.now()
         self.churn_probability = churn_probability
         self.min_delay = min_delay
         self.max_delay = max_delay
 
         logger.info(f"Initializing simulator with {n_users} users")
-        logger.info(f"Simulation period: {start_date} to {end_date}")
+        logger.info(f"Simulation period: {self.start_date} to {self.end_date}")
         logger.info(f"Delay range: {min_delay}s to {max_delay}s")
 
         try:
             # Initialize database
-            self.engine = create_engine(DATABASE_URL)
+            self.engine = create_engine(database_url)
             Base.metadata.create_all(self.engine)
             Session = sessionmaker(bind=self.engine)
             self.session = Session()
@@ -70,15 +59,15 @@ class TransactionSimulator:
             raise
 
         # Track active users
-        self.active_users = set(range(1, n_users + 1))
+        self.active_users: Set[int] = set(range(1, n_users + 1))
 
         # Statistics tracking
         self.total_transactions = 0
-        self.total_amount = 0
+        self.total_amount = 0.0
         self.failed_transactions = 0
 
     def generate_amount(self) -> float:
-        """Generate transaction amount using mixture of distributions"""
+        """Generate transaction amount using mixture of distributions."""
         if random.random() < 0.95:
             # Regular purchases ($10-100)
             amount = round(np.random.lognormal(mean=3.5, sigma=0.5), 2)
@@ -89,11 +78,11 @@ class TransactionSimulator:
         return amount
 
     def generate_transaction_probability(self) -> float:
-        """Generate daily transaction probability"""
+        """Generate daily transaction probability."""
         return random.uniform(1 / 7, 1)
 
-    def insert_transaction(self, transaction: Transaction):
-        """Insert a single transaction with retry logic"""
+    def insert_transaction(self, transaction: Transaction) -> bool:
+        """Insert a single transaction with retry logic."""
         max_retries = 3
         retry_count = 0
 
@@ -104,7 +93,8 @@ class TransactionSimulator:
                 self.total_transactions += 1
                 self.total_amount += transaction.amount
                 logger.info(
-                    f"Transaction inserted: User {transaction.user_id}, Amount ${transaction.amount:.2f}, Time {transaction.timestamp}"
+                    f"Transaction inserted: User {transaction.user_id}, "
+                    f"Amount ${transaction.amount:.2f}, Time {transaction.timestamp}"
                 )
                 return True
             except SQLAlchemyError as e:
@@ -120,7 +110,7 @@ class TransactionSimulator:
         return False
 
     def simulate_day(self, current_date: datetime):
-        """Simulate transactions for a single day"""
+        """Simulate transactions for a single day."""
         logger.info(f"Simulating transactions for {current_date.date()}")
         churned_users = set()
 
@@ -150,11 +140,12 @@ class TransactionSimulator:
         # Remove churned users
         self.active_users -= churned_users
         logger.info(
-            f"Day completed. {len(churned_users)} users churned. {len(self.active_users)} active users remaining"
+            f"Day completed. {len(churned_users)} users churned. "
+            f"{len(self.active_users)} active users remaining"
         )
 
     def run_simulation(self):
-        """Run the complete simulation"""
+        """Run the complete simulation."""
         logger.info("Starting simulation")
         start_time = time.time()
         current_date = self.start_date
@@ -179,8 +170,8 @@ class TransactionSimulator:
             logger.info(f"Simulation ended. Duration: {duration:.2f} seconds")
             self.session.close()
 
-    def get_statistics(self):
-        """Get basic statistics about the simulation"""
+    def get_statistics(self) -> dict:
+        """Get basic statistics about the simulation."""
         try:
             stats = {
                 "total_transactions": self.total_transactions,
@@ -201,15 +192,17 @@ class TransactionSimulator:
             raise
 
 
-if __name__ == "__main__":
+def main():
+    """Main entry point for the simulator."""
     try:
-        # Example usage
         simulator = TransactionSimulator(
-            n_users=1000,
-            start_date=datetime.now() - timedelta(days=30),
-            end_date=datetime.now(),
-            min_delay=0.01,
-            max_delay=0.1,
+            database_url=Config.get_database_url(),
+            n_users=Config.N_USERS,
+            start_date=Config.get_start_date(),
+            end_date=Config.get_end_date(),
+            churn_probability=Config.CHURN_PROBABILITY,
+            min_delay=Config.MIN_DELAY,
+            max_delay=Config.MAX_DELAY,
         )
 
         simulator.run_simulation()
@@ -219,6 +212,13 @@ if __name__ == "__main__":
         for key, value in stats.items():
             logger.info(f"{key}: {value}")
 
+        logger.info("Simulation completed successfully")
+        sys.exit(0)
+
     except Exception as e:
         logger.error(f"Program failed: {str(e)}")
-        raise
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

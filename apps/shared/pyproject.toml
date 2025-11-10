@@ -1,0 +1,18 @@
+[project]
+name = "retentioncast-models"
+version = "0.1.0"
+description = "Shared database models and RFM calculation logic for RetentionCast"
+requires-python = ">=3.11"
+dependencies = [
+    "sqlalchemy>=2.0.0",
+    "numpy>=1.24.0",
+    "scipy>=1.10.0",
+    "psycopg2-binary>=2.9.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+dev-dependencies = []

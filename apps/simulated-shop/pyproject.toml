@@ -1,0 +1,24 @@
+[project]
+name = "simulated-shop"
+version = "0.1.0"
+description = "Transaction simulator for testing RetentionCast CDC pipeline"
+requires-python = ">=3.11"
+dependencies = [
+    "retentioncast-models",
+    "pandas>=2.0.0",
+    "numpy>=1.24.0",
+    "sqlalchemy>=2.0.0",
+]
+
+[project.scripts]
+simulated-shop = "simulated_shop.simulator:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = []
+
+[tool.uv.sources]
+retentioncast-models = { path = "../shared", editable = true }

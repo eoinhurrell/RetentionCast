@@ -1,27 +1,18 @@
+"""RFM Debezium consumer for processing transaction events."""
+
 import json
 import logging
-import math
 import sys
 from datetime import datetime, timedelta
 from typing import Any, Dict
-import numpy as np
-from scipy.special import expit
 
 from confluent_kafka import Consumer, KafkaError
-from sqlalchemy import (
-    Column,
-    DateTime,
-    Float,
-    Index,
-    Integer,
-    create_engine,
-    func,
-)
+from sqlalchemy import create_engine, func
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import declarative_base, sessionmaker
+from sqlalchemy.orm import sessionmaker
 
-# Database configuration
-DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/postgres"
+from retentioncast_models import Base, RFM, RFMCalculator
+from retentioncast.config import Config
 
 # Set up logging
 logging.basicConfig(
@@ -30,62 +21,19 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-Base = declarative_base()
-
-
-class RFM(Base):
-    """RFM metrics table with BG/NBD model parameters"""
-
-    __tablename__ = "rfm"
-
-    # Primary key
-    user_id = Column(Integer, primary_key=True)
-
-    # Basic RFM metrics
-    first_purchase_date = Column(DateTime, nullable=False)
-    last_purchase_date = Column(DateTime, nullable=False)
-    frequency = Column(Integer, nullable=False)
-    total_order_value = Column(Float, nullable=False)
-    avg_order_value = Column(Float, nullable=False)
-    retention_campaign_target_date = Column(DateTime, nullable=True)
-
-    # Timestamp for last update - this is the improved version
-    last_updated = Column(
-        DateTime,
-        nullable=False,
-        server_default=func.now(),
-        server_onupdate=func.now(),  # This is PostgreSQL-specific
-    )
-
-    # # BG/NBD model parameters
-    # r = Column(Float, nullable=True)
-    # alpha = Column(Float, nullable=True)
-    # a = Column(Float, nullable=True)
-    # b = Column(Float, nullable=True)
-
-    # Index definition
-    __table_args__ = (
-        Index("idx_rfm_dates", "first_purchase_date", "last_purchase_date"),
-    )
-
-    def __repr__(self):
-        return (
-            f"<RFM(user_id={self.user_id}, "
-            f"frequency={self.frequency}, "
-            f"total_order_value={self.total_order_value}, "
-            f"retention_campaign_target_date={self.retention_campaign_target_date})>"
-        )
-
-
 class RFMDebeziumConsumer:
+    """Kafka consumer for processing transactions and updating RFM metrics."""
+
     def __init__(
         self,
         bootstrap_servers: str,
         group_id: str,
         topics: list[str],
+        database_url: str,
+        model_params: dict,
         auto_offset_reset: str = "earliest",
     ):
-        """Initialize the RFM Debezium consumer"""
+        """Initialize the RFM Debezium consumer."""
         self.topics = topics
         self.running = False
 
@@ -100,78 +48,17 @@ class RFMDebeziumConsumer:
         )
 
         # Initialize database connection
-        self.engine = create_engine(DATABASE_URL)
+        self.engine = create_engine(database_url)
         Base.metadata.create_all(self.engine)
         Session = sessionmaker(bind=self.engine)
         self.session = Session()
-        # Pull these from somewhere at initialization time
-        self.model_params = {
-            # "r": 0.5, "beta": 0.7
-            "r": 5.449462,
-            "alpha": 9.599969,
-            "a": 1.137758,
-            "beta": 17.670075,
-            "b": 17.670075,
-        }
 
-    def find_age_below_probability(
-        self,
-        frequency,
-        recency,
-        target_probability=0.7,
-        max_age=1000,  # Reasonable upper bound
-        tolerance=1e-6,  # Precision of probability calculation
-    ):
-        """
-        Find the age at which the conditional probability of being alive
-        falls below the target probability.
+        # Initialize RFM calculator
+        self.calculator = RFMCalculator(**model_params)
 
-        Parameters
-        ----------
-        frequency: int or float
-            Historical frequency of customer transactions.
-        recency: int or float
-            Historical recency of customer's last transaction.
-        target_probability: float, optional (default=0.7)
-            Probability threshold to find age for.
-        max_age: int or float, optional (default=1000)
-            Maximum age to search up to.
-        tolerance: float, optional (default=1e-6)
-            Precision for probability calculation.
-
-        Returns
-        -------
-        float
-            Age at which probability falls below target probability.
-        """
-        # Retrieve model parameters
-        r = self.model_params["r"]
-        alpha = self.model_params["alpha"]
-        a = self.model_params["a"]
-        b = self.model_params["b"]
-
-        def _conditional_probability_alive(T):
-            """
-            Internal method to compute conditional probability alive at a given age.
-            Matches the original implementation in the class method.
-            """
-            log_div = (r + frequency) * np.log(
-                (alpha + T) / (alpha + recency)
-            ) + np.log(a / (b + np.maximum(frequency, 1) - 1))
-            return np.atleast_1d(np.where(frequency == 0, 1.0, expit(-log_div)))[0]
-
-        # Binary search to find the age
-        left, right = recency, max_age
-        while right - left > tolerance:
-            mid = (left + right) / 2
-            prob = _conditional_probability_alive(mid)
-
-            if prob > target_probability:
-                left = mid
-            else:
-                right = mid
-
-        return right if right < max_age else None
+        logger.info(f"Initialized consumer with topics: {topics}")
+        logger.info(f"Database: {database_url.split('@')[1]}")  # Hide credentials
+        logger.info(f"Model params: {model_params}")
 
     def update_rfm_metrics(self, user_id: int, amount: float, timestamp: datetime):
         """
@@ -213,7 +100,7 @@ class RFMDebeziumConsumer:
                 new_avg_order = new_total_order_value / new_frequency
                 new_retention_campaign_target_date = None
 
-                target_age = self.find_age_below_probability(
+                target_age = self.calculator.find_age_below_probability(
                     float(current_rfm.frequency + 1), float(current_rfm.recency_days)
                 )
                 if target_age:
@@ -232,9 +119,6 @@ class RFMDebeziumConsumer:
                     retention_campaign_target_date=new_retention_campaign_target_date,
                     last_updated=datetime.now(),
                 )
-                # logger.info(
-                #     f"{user_id}: {timestamp} {new_frequency} {new_total_order_value} {new_avg_order}"
-                # )
 
                 stmt = stmt.on_conflict_do_update(
                     index_elements=["user_id"],
@@ -265,20 +149,19 @@ class RFMDebeziumConsumer:
 
             if current_rfm:
                 logger.info(
-                    f"Updated RFM metrics for user {user_id}: {current_rfm.retention_campaign_target_date}"
+                    f"Updated RFM metrics for user {user_id}: "
+                    f"target_date={new_retention_campaign_target_date}"
                 )
             else:
-                logger.info(f"Updated RFM metrics for user {user_id}")
+                logger.info(f"Created RFM metrics for user {user_id}")
 
         except Exception as e:
             logger.error(f"Error updating RFM metrics for user {user_id}: {str(e)}")
-            __import__("ipdb").set_trace()
             self.session.rollback()
-            exit()
             raise
 
     def process_transaction(self, payload: Dict[str, Any]):
-        """Process a transaction event from Debezium"""
+        """Process a transaction event from Debezium."""
         try:
             user_id = payload.get("user_id")
             amount = payload.get("amount")
@@ -288,8 +171,7 @@ class RFMDebeziumConsumer:
                 logger.warning("Missing required transaction fields")
                 return
 
-            # Parse timestamp
-
+            # Parse timestamp (microseconds to datetime)
             timestamp = datetime.fromtimestamp(timestamp / 1000000)
 
             # Update RFM metrics
@@ -297,9 +179,10 @@ class RFMDebeziumConsumer:
 
         except Exception as e:
             logger.error(f"Error processing transaction: {str(e)}")
+            raise
 
     def start(self):
-        """Start consuming messages"""
+        """Start consuming messages."""
         try:
             self.consumer.subscribe(self.topics)
             logger.info(f"Subscribed to topics: {', '.join(self.topics)}")
@@ -320,19 +203,8 @@ class RFMDebeziumConsumer:
                 try:
                     # Parse and process the message
                     value = json.loads(msg.value().decode("utf-8"))
-                    # print("Received message:")
-                    # print(f"Topic: {msg.topic()}")
-                    # print(f"Partition: {msg.partition()}")
-                    # print(f"Offset: {msg.offset()}")
-                    # # print(f"Key: {msg.key().decode('utf-8') if msg.key() else None}")
-                    # # print(f"Value: {json.dumps(value, indent=2)}")
-                    # print("-" * 50)
-                    # print(value.get("payload"))
-                    # print("-" * 50)
-
                     payload = value.get("payload")
                     self.process_transaction(payload)
-
                     self.consumer.commit(msg)
 
                 except json.JSONDecodeError as e:
@@ -342,41 +214,38 @@ class RFMDebeziumConsumer:
 
         except Exception as e:
             logger.error(f"Fatal error: {str(e)}")
+            raise
         finally:
             logger.info("Closing consumer...")
             self.session.close()
             self.consumer.close()
 
-    def get_rfm_statistics(self):
-        """Get summary statistics of RFM metrics"""
-        try:
-            stats = {
-                "total_users": self.session.query(func.count(RFM.user_id)).scalar(),
-                "total_revenue": self.session.query(
-                    func.sum(RFM.total_order_value)
-                ).scalar(),
-                "avg_frequency": self.session.query(func.avg(RFM.frequency)).scalar(),
-                "avg_order_value": self.session.query(
-                    func.avg(RFM.avg_order_value)
-                ).scalar(),
-            }
-            return stats
-        except Exception as e:
-            logger.error(f"Error getting RFM statistics: {str(e)}")
-            return None
+    def stop(self):
+        """Stop the consumer gracefully."""
+        logger.info("Stop signal received")
+        self.running = False
 
 
-if __name__ == "__main__":
+def main():
+    """Main entry point for the consumer."""
     consumer = RFMDebeziumConsumer(
-        bootstrap_servers="localhost:9092",
-        group_id="rfm_processor",
-        topics=["transactions-postgres.public.transactions"],
+        bootstrap_servers=Config.KAFKA_BOOTSTRAP_SERVERS,
+        group_id=Config.KAFKA_GROUP_ID,
+        topics=[Config.KAFKA_TOPIC],
+        database_url=Config.get_database_url(),
+        model_params=Config.get_model_params(),
+        auto_offset_reset=Config.KAFKA_AUTO_OFFSET_RESET,
     )
 
     try:
         consumer.start()
     except KeyboardInterrupt:
         logger.info("Shutting down...")
+        consumer.stop()
     except Exception as e:
         logger.error(f"Fatal error: {str(e)}")
         sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
