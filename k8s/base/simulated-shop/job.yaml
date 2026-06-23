@@ -1,0 +1,89 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: simulated-shop
+  namespace: retentioncast
+  labels:
+    app.kubernetes.io/name: simulated-shop
+    app.kubernetes.io/component: simulator
+spec:
+  # Keep completed jobs for inspection
+  ttlSecondsAfterFinished: 3600
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: simulated-shop
+        app.kubernetes.io/component: simulator
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: simulator
+        image: simulated-shop:latest
+        imagePullPolicy: IfNotPresent
+        env:
+        # Database configuration from shared ConfigMap
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: shared-config
+              key: DB_HOST
+        - name: DB_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: shared-config
+              key: DB_PORT
+        - name: DB_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: shared-config
+              key: DB_NAME
+        # Database credentials from Secret
+        - name: DB_USER
+          valueFrom:
+            secretKeyRef:
+              name: postgres-credentials
+              key: username
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgres-credentials
+              key: password
+        # Simulation-specific configuration
+        - name: SIM_N_USERS
+          valueFrom:
+            configMapKeyRef:
+              name: simulated-shop-config
+              key: SIM_N_USERS
+        - name: SIM_START_DATE_DAYS_AGO
+          valueFrom:
+            configMapKeyRef:
+              name: simulated-shop-config
+              key: SIM_START_DATE_DAYS_AGO
+        - name: SIM_END_DATE_DAYS_AGO
+          valueFrom:
+            configMapKeyRef:
+              name: simulated-shop-config
+              key: SIM_END_DATE_DAYS_AGO
+        - name: SIM_CHURN_PROBABILITY
+          valueFrom:
+            configMapKeyRef:
+              name: simulated-shop-config
+              key: SIM_CHURN_PROBABILITY
+        - name: SIM_MIN_DELAY
+          valueFrom:
+            configMapKeyRef:
+              name: simulated-shop-config
+              key: SIM_MIN_DELAY
+        - name: SIM_MAX_DELAY
+          valueFrom:
+            configMapKeyRef:
+              name: simulated-shop-config
+              key: SIM_MAX_DELAY
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"

@@ -67,7 +67,112 @@ Survival analysis for churn can be done using SQL, as detailed [here](https://ww
 - TODO: frontend
 - TODO: Performance benchmarks
 
-## Running
+## Quick Start (Kubernetes)
 
-    docker compose up
-    ./setup.sh
+### Prerequisites
+
+1. **Install Minikube**
+   ```bash
+   # See: https://minikube.sigs.k8s.io/docs/start/
+   ```
+
+2. **Install Strimzi Operator** (manages Kafka)
+   ```bash
+   kubectl create -f 'https://strimzi.io/install/latest?namespace=retentioncast' -n retentioncast
+   kubectl wait --for=condition=ready pod -l name=strimzi-cluster-operator -n retentioncast --timeout=300s
+   ```
+
+### Run RetentionCast
+
+```bash
+# Start Minikube cluster
+make start
+
+# Build container images
+make build
+
+# Deploy all services (everything in retentioncast namespace)
+make deploy
+
+# Check status
+make status
+```
+
+### Test the Pipeline
+
+```bash
+# Run the transaction simulator to generate test data
+make run-simulator
+
+# View RetentionCast consumer logs
+make logs
+
+# View simulator logs
+make logs-simulator
+```
+
+### Verify Results
+
+```bash
+# Port-forward to PostgreSQL
+kubectl port-forward -n retentioncast svc/postgres 5432:5432 &
+
+# Query the RFM analytics table
+psql -h localhost -U postgres -d postgres -c "
+SELECT user_id, frequency, total_order_value,
+       retention_campaign_target_date
+FROM rfm
+ORDER BY user_id
+LIMIT 10;"
+# Password: postgres
+```
+
+### Access Kafka UI
+
+```bash
+# Get Minikube IP and access at http://<minikube-ip>:30080
+minikube ip
+
+# Or use port-forwarding
+kubectl port-forward -n retentioncast svc/kafka-ui 8080:8080
+# Access at http://localhost:8080
+```
+
+### Cleanup
+
+```bash
+# Delete all resources
+make clean
+
+# Stop Minikube
+minikube stop
+```
+
+### Detailed Documentation
+
+For detailed setup, configuration, troubleshooting, and production considerations, see [k8s/k8s.md](k8s/k8s.md).
+
+### Available Makefile Targets
+
+**Setup & Deployment:**
+- `make start` - Start Minikube cluster
+- `make build` - Build both container images
+- `make build-retentioncast` - Build only RetentionCast consumer
+- `make build-simulated-shop` - Build only transaction simulator
+- `make deploy` - Deploy all Kubernetes resources (Kafka + apps)
+
+**Running & Testing:**
+- `make run-simulator` - Run transaction simulator and show output
+- `make logs` - Follow RetentionCast consumer logs (live)
+- `make logs-simulator` - Follow simulator logs (live)
+- `make logs-tail` - View last 50 lines of RetentionCast logs
+
+**Status & Debugging:**
+- `make status` - View all resources (single namespace)
+- `make status-kafka` - View Kafka resources only
+- `make describe-retentioncast` - Detailed pod information for consumer
+- `make describe-simulator` - Detailed pod information for simulator
+
+**Maintenance:**
+- `make restart` - Restart RetentionCast consumer
+- `make clean` - Delete all Kubernetes resources

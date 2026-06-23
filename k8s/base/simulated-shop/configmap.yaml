@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: simulated-shop-config
+  namespace: retentioncast
+  labels:
+    app.kubernetes.io/name: simulated-shop
+    app.kubernetes.io/component: simulator
+data:
+  # Simulation parameters
+  SIM_N_USERS: "1000"
+  SIM_START_DATE_DAYS_AGO: "30"
+  SIM_END_DATE_DAYS_AGO: "0"
+  SIM_CHURN_PROBABILITY: "0.05"
+  SIM_MIN_DELAY: "0.01"
+  SIM_MAX_DELAY: "0.1"

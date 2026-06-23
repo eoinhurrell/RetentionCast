@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: debezium-connect-nodeport
+  namespace: retentioncast
+  labels:
+    app.kubernetes.io/name: debezium
+    app.kubernetes.io/component: cdc
+spec:
+  type: NodePort
+  ports:
+  - port: 8083
+    targetPort: 8083
+    nodePort: 30083
+    protocol: TCP
+    name: rest-api
+  selector:
+    # Select the Strimzi-managed KafkaConnect pods. We use a standalone Service
+    # (rather than patching the Strimzi-created debezium-connect-connect-api
+    # Service) because that Service does not exist at kustomize-build time, so a
+    # strategic-merge patch against it fails the build.
+    strimzi.io/cluster: debezium-connect
+    strimzi.io/kind: KafkaConnect
+    strimzi.io/name: debezium-connect-connect

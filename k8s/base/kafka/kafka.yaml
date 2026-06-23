@@ -1,0 +1,46 @@
+apiVersion: kafka.strimzi.io/v1beta2
+kind: Kafka
+metadata:
+  name: transactions-cluster
+  namespace: retentioncast
+  labels:
+    app.kubernetes.io/name: kafka
+    app.kubernetes.io/component: streaming
+spec:
+  kafka:
+    version: 4.1.0
+    listeners:
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+      - name: internal
+        port: 29092
+        type: internal
+        tls: false
+    config:
+      # Match docker-compose configuration
+      offsets.topic.replication.factor: 1
+      transaction.state.log.replication.factor: 1
+      transaction.state.log.min.isr: 1
+      # Additional recommended settings
+      default.replication.factor: 1
+      min.insync.replicas: 1
+  # KRaft mode - no ZooKeeper needed
+  entityOperator:
+    topicOperator:
+      resources:
+        requests:
+          memory: 128Mi
+          cpu: 50m
+        limits:
+          memory: 256Mi
+          cpu: 200m
+    userOperator:
+      resources:
+        requests:
+          memory: 128Mi
+          cpu: 50m
+        limits:
+          memory: 256Mi
+          cpu: 200m

@@ -1,0 +1,46 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: retentioncast
+
+resources:
+  # Namespace
+  - namespace.yaml
+
+  # Shared configuration
+  - shared/configmap.yaml
+
+  # PostgreSQL (deployed first, needed by Debezium)
+  - postgres/secret.yaml
+  - postgres/statefulset.yaml
+  - postgres/service.yaml
+
+  # Kafka cluster is deployed separately to kafka namespace
+  # See: k8s/base/kafka/kafka.yaml and k8s/base/kafka/nodepool.yaml
+
+  # Debezium Connect
+  - debezium/secret.yaml
+  - debezium/kafka-connect.yaml
+  - debezium/kafka-connector.yaml
+
+  # Kafka UI
+  - kafka-ui/deployment.yaml
+  - kafka-ui/service.yaml
+
+  # RetentionCast Consumer
+  - retentioncast/configmap.yaml
+  - retentioncast/deployment.yaml
+
+  # Simulated Shop (run manually as Job)
+  - simulated-shop/configmap.yaml
+  # Note: simulated-shop/job.yaml is not included by default
+  # Run manually with: kubectl create -f k8s/base/simulated-shop/job.yaml
+
+commonLabels:
+  app.kubernetes.io/part-of: retentioncast
+  app.kubernetes.io/managed-by: kustomize
+
+# Images can be customized here if needed
+# images:
+#   - name: provectuslabs/kafka-ui
+#     newTag: v0.7.1

@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 FROM python:3.11-slim as builder
 
 # Install uv
@@ -41,5 +40,7 @@ WORKDIR /app/simulated-shop
 # Switch to non-root user
 USER appuser
 
-# Run the simulator
-CMD ["uv", "run", "simulated-shop"]
+# Run the simulator (uv is not present in the final stage; the package is
+# installed system-wide, so invoke the module directly -- mirrors the
+# retentioncast image).
+CMD ["python", "-m", "simulated_shop.simulator"]

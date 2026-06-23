@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: retentioncast-config
+  namespace: retentioncast
+  labels:
+    app.kubernetes.io/name: retentioncast
+    app.kubernetes.io/component: consumer
+data:
+  # Kafka consumer configuration
+  KAFKA_GROUP_ID: "rfm_processor"
+  KAFKA_TOPIC: "transactions-postgres.public.transactions"
+  KAFKA_AUTO_OFFSET_RESET: "earliest"
+
+  # RFM Model parameters
+  MODEL_R: "5.449462"
+  MODEL_ALPHA: "9.599969"
+  MODEL_A: "1.137758"
+  MODEL_B: "17.670075"
+  MODEL_BETA: "17.670075"

@@ -1,0 +1,48 @@
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaConnector
+metadata:
+  name: transactions-connector
+  namespace: retentioncast
+  labels:
+    strimzi.io/cluster: debezium-connect
+    app.kubernetes.io/name: debezium
+    app.kubernetes.io/component: cdc
+spec:
+  class: io.debezium.connector.postgresql.PostgresConnector
+  tasksMax: 1
+  config:
+    # Database connection - using Kubernetes Secret references
+    database.hostname: postgres
+    database.port: "5432"
+    database.user: "${secrets:retentioncast/debezium-postgres-credentials:username}"
+    database.password: "${secrets:retentioncast/debezium-postgres-credentials:password}"
+    database.dbname: postgres
+    database.server.name: transactions-postgres
+
+    # Topic configuration
+    topic.prefix: transactions-postgres
+
+    # Schema and table filtering
+    schema.include.list: public
+    table.include.list: public.transactions
+
+    # PostgreSQL specific configuration
+    plugin.name: pgoutput
+    slot.name: transactions_slot
+    publication.autocreate.mode: filtered
+
+    # Transforms - unwrap Debezium envelope
+    transforms: unwrap
+    transforms.unwrap.type: io.debezium.transforms.ExtractNewRecordState
+    transforms.unwrap.drop.tombstones: "false"
+    transforms.unwrap.delete.handling.mode: rewrite
+
+    # Snapshot configuration
+    snapshot.mode: initial
+
+    # Additional recommended settings
+    # Topic-only heartbeats every 10s. We deliberately do NOT set
+    # heartbeat.action.query here -- it would write to public.heartbeat, which
+    # does not exist (no model, no init SQL). If DB-side heartbeats are wanted
+    # later, create the table in the Postgres init SQL (see RC-005) first.
+    heartbeat.interval.ms: "10000"

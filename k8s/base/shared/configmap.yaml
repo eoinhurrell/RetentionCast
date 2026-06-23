@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shared-config
+  namespace: retentioncast
+  labels:
+    app.kubernetes.io/part-of: retentioncast
+data:
+  # Database connection (non-sensitive)
+  DB_HOST: "postgres"
+  DB_PORT: "5432"
+  DB_NAME: "postgres"
+
+  # Kafka connection (non-sensitive)
+  KAFKA_BOOTSTRAP_SERVERS: "transactions-cluster-kafka-bootstrap:9092"

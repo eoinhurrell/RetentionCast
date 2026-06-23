@@ -1,1 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+*/.venv/
+
+# Local data (never commit a running Postgres' data dir)
+postgres-data/
+
+# Editor / OS
+.DS_Store
 tags
+
+# Agent state (repo-local, never committed)
+.claude/tickets/
+.claude/sprints/
